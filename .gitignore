@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+target/
+uploads/
+*.log
+.idea/
+.vscode/
+FoodService/food-error.txt

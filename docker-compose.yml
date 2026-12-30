@@ -1,0 +1,146 @@
+﻿services:
+
+  mysql:
+    image: mysql:8.4
+    container_name: food-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init-db/01-create-databases.sql:/docker-entrypoint-initdb.d/01-create-databases.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  service-registry:
+    build: ./ServiceRegistry
+    image: food-service-registry:1.0
+    container_name: service-registry
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
+
+  user-service:
+    build: ./UserService
+    image: food-user-service:1.0
+    container_name: user-service
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      service-registry:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8081
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/food_user_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+      APP_JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "8081:8081"
+
+  restaurant-service:
+    build: ./RestaurantService
+    image: food-restaurant-service:1.0
+    container_name: restaurant-service
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      service-registry:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8082
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/food_restaurant_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+    ports:
+      - "8082:8082"
+
+  food-service:
+    build: ./FoodService
+    image: food-food-service:1.0
+    container_name: food-service
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      service-registry:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8083
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/food_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+      APP_JWT_SECRET: ${JWT_SECRET}
+      APP_PUBLIC_BASE_URL: http://localhost:8080
+    ports:
+      - "8083:8083"
+    volumes:
+      - food_uploads:/app/uploads
+
+  order-service:
+    build: ./OrderService
+    image: food-order-service:1.0
+    container_name: order-service
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      service-registry:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8084
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/food_order_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+    ports:
+      - "8084:8084"
+
+  ai-service:
+    build: ./AIService
+    image: food-ai-service:1.0
+    container_name: ai-service
+    restart: unless-stopped
+    depends_on:
+      service-registry:
+        condition: service_started
+    environment:
+      SERVER_PORT: 8086
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      FOOD_SERVICE_URL: http://food-service:8083/api/foods
+    ports:
+      - "8086:8086"
+
+  api-gateway:
+    build: ./APIGateway
+    image: food-api-gateway:1.0
+    container_name: api-gateway
+    restart: unless-stopped
+    depends_on:
+      - service-registry
+      - user-service
+      - restaurant-service
+      - food-service
+      - order-service
+      - ai-service
+    environment:
+      SERVER_PORT: 8080
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://service-registry:8761/eureka/
+      SPRING_CLOUD_GATEWAY_GLOBALCORS_CORS_CONFIGURATIONS_[/**]_ALLOWED_ORIGINS_0: http://localhost:5173
+    ports:
+      - "8080:8080"
+
+volumes:
+  mysql_data:
+  food_uploads:
